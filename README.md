@@ -24,3 +24,6 @@ This web demo processes files selected by the user. It cannot intercept or chang
 3. Tune gain smoothing and peak control using listening tests.
 4. Add a repeatable comparison and evaluation report.
 5. Explore supported Android / TV integration paths.
+
+## Publishing
+GitHub Pages is configured to deploy this static site through the workflow in `.github/workflows/deploy-pages.yml` whenever changes are pushed to `main`.
