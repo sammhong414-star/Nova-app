@@ -16,12 +16,6 @@ let selectedMode = 'balanced';
 let activeSource = null;
 let outputUrl = null;
 
-const profiles = {
-  balanced: { targetDb: -21, maxBoostDb: 9, maxCutDb: 10, attackSeconds: 0.06, releaseSeconds: 0.45, peak: 0.88 },
-  cinema:   { targetDb: -23, maxBoostDb: 5, maxCutDb: 7, attackSeconds: 0.10, releaseSeconds: 0.65, peak: 0.95 },
-  night:    { targetDb: -24, maxBoostDb: 12, maxCutDb: 14, attackSeconds: 0.035, releaseSeconds: 0.75, peak: 0.72 }
-};
-
 function setStatus(message) { statusEl.textContent = message; }
 function setProgress(value, label) {
   meterFill.style.width = Math.max(0, Math.min(100, value)) + '%';
@@ -51,8 +45,7 @@ fileInput.addEventListener('change', async () => {
     originalBuffer = await getContext().decodeAudioData(bytes);
     processButton.disabled = false;
     playOriginalButton.disabled = false;
-    const duration = Math.round(originalBuffer.duration);
-    setProgress(15, 'Audio ready · ' + duration + ' sec');
+    setProgress(15, 'Audio ready · ' + Math.round(originalBuffer.duration) + ' sec');
     setStatus('Audio loaded. Choose a listening mode, then analyse it.');
   } catch (error) {
     originalBuffer = null;
@@ -66,7 +59,7 @@ document.querySelectorAll('.mode').forEach(button => {
     document.querySelectorAll('.mode').forEach(item => item.classList.remove('active'));
     button.classList.add('active');
     selectedMode = button.dataset.mode;
-    if (originalBuffer) setStatus('Mode changed to ' + button.querySelector('strong').textContent + '. Analyse again to apply it.');
+    if (originalBuffer) setStatus(button.querySelector('strong').textContent + ' selected. Analyse again to apply this sound profile.');
   });
 });
 
@@ -75,14 +68,19 @@ processButton.addEventListener('click', async () => {
   processButton.disabled = true;
   playProcessedButton.disabled = true;
   downloadButton.disabled = true;
-  setStatus('Analysing loudness and regulating audio…');
-  setProgress(20, 'Analysing…');
+  setStatus('Applying ' + selectedMode + ' sound profile…');
+  setProgress(20, 'Processing…');
   await new Promise(resolve => setTimeout(resolve, 30));
   try {
-    processedBuffer = processAudio(originalBuffer, profiles[selectedMode]);
-    setProgress(100, 'Regulation complete');
+    processedBuffer = processAudio(originalBuffer, selectedMode);
+    setProgress(100, 'Processing complete');
     processedLabel.textContent = selectedMode[0].toUpperCase() + selectedMode.slice(1) + ' mode';
-    setStatus('Done. Compare both versions. You can reprocess using another mode.');
+    const descriptions = {
+      balanced: 'Moderate loudness leveling with gentle peak control.',
+      cinema: 'Preserves more dynamics with subtle low-end and presence shaping.',
+      night: 'Reduces loud-to-quiet differences for more even listening.'
+    };
+    setStatus('Done. ' + descriptions[selectedMode] + ' Compare both versions.');
     playProcessedButton.disabled = false;
     downloadButton.disabled = false;
   } catch (error) {
@@ -94,69 +92,95 @@ processButton.addEventListener('click', async () => {
   }
 });
 
-function processAudio(source, profile) {
+function processAudio(source, mode) {
   const sampleRate = source.sampleRate;
   const channels = source.numberOfChannels;
   const length = source.length;
   const output = getContext().createBuffer(channels, length, sampleRate);
-  const windowSize = Math.max(1, Math.floor(sampleRate * 0.05)); // 50 ms RMS analysis
-  const channelData = Array.from({ length: channels }, (_, c) => source.getChannelData(c));
-  const outData = Array.from({ length: channels }, (_, c) => output.getChannelData(c));
+  const input = Array.from({ length: channels }, (_, c) => source.getChannelData(c));
+  const out = Array.from({ length: channels }, (_, c) => output.getChannelData(c));
+  const clamp = (x, limit = 0.96) => Math.max(-limit, Math.min(limit, x));
 
+  if (mode === 'cinema') {
+    // Preserve the source's dynamic range. Add only modest tonal shaping:
+    // a low shelf-like lift and a small presence lift. Physical bass impact
+    // still depends on the user's headphones or speakers.
+    const bassGain = Math.pow(10, 2 / 20);
+    const presenceGain = Math.pow(10, 0.7 / 20);
+    const bassAlpha = 1 - Math.exp(-2 * Math.PI * 140 / sampleRate);
+    const presenceAlpha = 1 - Math.exp(-2 * Math.PI * 2600 / sampleRate);
+    const bassState = new Float64Array(channels);
+    const presenceState = new Float64Array(channels);
+
+    for (let i = 0; i < length; i++) {
+      for (let c = 0; c < channels; c++) {
+        const x = input[c][i];
+        bassState[c] += bassAlpha * (x - bassState[c]);
+        presenceState[c] += presenceAlpha * (x - presenceState[c]);
+        const low = bassState[c];
+        const high = x - presenceState[c];
+        const shaped = x + low * (bassGain - 1) + high * (presenceGain - 1);
+        out[c][i] = clamp(shaped, 0.97);
+      }
+    }
+    return output;
+  }
+
+  if (mode === 'night') {
+    // Linked-channel peak envelope compressor: stronger reduction above
+    // threshold, with smooth attack/release and restrained makeup gain.
+    const threshold = Math.pow(10, -18 / 20);
+    const ratio = 3.2;
+    const attack = 1 - Math.exp(-1 / (0.012 * sampleRate));
+    const release = 1 - Math.exp(-1 / (0.28 * sampleRate));
+    let envelope = 0;
+    const makeup = Math.pow(10, 1.2 / 20);
+
+    for (let i = 0; i < length; i++) {
+      let linkedPeak = 0;
+      for (let c = 0; c < channels; c++) linkedPeak = Math.max(linkedPeak, Math.abs(input[c][i]));
+      const coefficient = linkedPeak > envelope ? attack : release;
+      envelope += coefficient * (linkedPeak - envelope);
+
+      let gain = 1;
+      if (envelope > threshold) {
+        const compressedLevel = threshold * Math.pow(envelope / threshold, 1 / ratio);
+        gain = compressedLevel / Math.max(envelope, 1e-8);
+      }
+      gain *= makeup;
+
+      for (let c = 0; c < channels; c++) out[c][i] = clamp(input[c][i] * gain, 0.82);
+    }
+    return output;
+  }
+
+  // Balanced: 50 ms RMS-based levelling with restrained gain range.
+  const windowSize = Math.max(1, Math.floor(sampleRate * 0.05));
+  const targetRms = Math.pow(10, -23 / 20);
+  const maxBoost = Math.pow(10, 5 / 20);
+  const maxCut = Math.pow(10, -7 / 20);
+  const attack = 1 - Math.exp(-1 / (0.08 * sampleRate));
+  const release = 1 - Math.exp(-1 / (0.5 * sampleRate));
   let currentGain = 1;
-  const target = Math.pow(10, profile.targetDb / 20);
-  const maxBoost = Math.pow(10, profile.maxBoostDb / 20);
-  const minGain = Math.pow(10, -profile.maxCutDb / 20);
-  const silenceFloor = Math.pow(10, -90 / 20);
-  const peakLimit = profile.peak;
-
-  // Convert attack/release times into per-sample smoothing coefficients.
-  // This avoids the old behaviour, where a fixed coefficient was applied
-  // on every sample and gain could jump almost immediately.
-  const attackAlpha = 1 - Math.exp(-1 / (profile.attackSeconds * sampleRate));
-  const releaseAlpha = 1 - Math.exp(-1 / (profile.releaseSeconds * sampleRate));
 
   for (let start = 0; start < length; start += windowSize) {
     const end = Math.min(length, start + windowSize);
     let sum = 0;
     let count = 0;
-
-    // One linked RMS detector for all channels keeps stereo gain balanced.
     for (let c = 0; c < channels; c++) {
-      const data = channelData[c];
       for (let i = start; i < end; i++) {
-        const sample = data[i];
+        const sample = input[c][i];
         sum += sample * sample;
         count++;
       }
     }
-
     const rms = Math.sqrt(sum / Math.max(1, count));
-    // Do not lift digital silence or extremely quiet background noise.
-    const desiredGain = rms < silenceFloor
-      ? 1
-      : Math.max(minGain, Math.min(maxBoost, target / Math.max(rms, 0.000001)));
-
-    const frameCount = end - start;
-    for (let i = 0; i < frameCount; i++) {
-      const alpha = desiredGain < currentGain ? attackAlpha : releaseAlpha;
-      currentGain += (desiredGain - currentGain) * alpha;
-      const index = start + i;
-
-      for (let c = 0; c < channels; c++) {
-        let sample = channelData[c][index] * currentGain;
-        const magnitude = Math.abs(sample);
-
-        // Gentle soft-knee peak control, followed by a strict safety ceiling.
-        if (magnitude > peakLimit) {
-          const excess = magnitude - peakLimit;
-          sample = Math.sign(sample) * (peakLimit + excess / (1 + excess * 8));
-        }
-        outData[c][index] = Math.max(-0.999, Math.min(0.999, sample));
-      }
+    const desired = rms < 0.00003 ? 1 : Math.max(maxCut, Math.min(maxBoost, targetRms / Math.max(rms, 1e-7)));
+    for (let i = start; i < end; i++) {
+      currentGain += (desired - currentGain) * (desired < currentGain ? attack : release);
+      for (let c = 0; c < channels; c++) out[c][i] = clamp(input[c][i] * currentGain, 0.90);
     }
   }
-
   return output;
 }
 
@@ -183,13 +207,12 @@ playProcessedButton.addEventListener('click', () => playBuffer(processedBuffer))
 
 downloadButton.addEventListener('click', () => {
   if (!processedBuffer) return;
-  const wav = encodeWav(processedBuffer);
-  const blob = new Blob([wav], { type: 'audio/wav' });
+  const blob = new Blob([encodeWav(processedBuffer)], { type: 'audio/wav' });
   if (outputUrl) URL.revokeObjectURL(outputUrl);
   outputUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = outputUrl;
-  link.download = 'smartvolume-regulated.wav';
+  link.download = 'smartvolume-' + selectedMode + '.wav';
   link.click();
 });
 
