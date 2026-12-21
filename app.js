@@ -140,26 +140,36 @@ function processAudio(source, mode) {
   const input = Array.from({ length: channels }, (_, c) => source.getChannelData(c));
   const out = Array.from({ length: channels }, (_, c) => output.getChannelData(c));
   const clamp = (x, limit = 0.96) => Math.max(-limit, Math.min(limit, x));
+  const dbToGain = db => Math.pow(10, db / 20);
+  let sumSquares = 0;
+  let count = 0;
+  let sourcePeak = 0;
+  for (let c = 0; c < channels; c++) {
+    for (let i = 0; i < length; i++) {
+      const x = input[c][i];
+      sumSquares += x * x;
+      sourcePeak = Math.max(sourcePeak, Math.abs(x));
+      count++;
+    }
+  }
+  const sourceRms = Math.sqrt(sumSquares / Math.max(1, count));
 
   if (mode === 'cinema') {
-    // Preserve the source's dynamic range. Add only modest tonal shaping:
-    // a low shelf-like lift and a small presence lift. Physical bass impact
-    // still depends on the user's headphones or speakers.
-    const bassGain = Math.pow(10, 2 / 20);
-    const presenceGain = Math.pow(10, 0.7 / 20);
-    const bassAlpha = 1 - Math.exp(-2 * Math.PI * 140 / sampleRate);
-    const presenceAlpha = 1 - Math.exp(-2 * Math.PI * 2600 / sampleRate);
+    // Keep the original dynamics. Apply restrained, smooth low and presence
+    // shaping without forcing the entire file to a fixed loudness target.
+    const bassGain = dbToGain(2.5);
+    const presenceGain = dbToGain(1.2);
+    const bassAlpha = 1 - Math.exp(-2 * Math.PI * 150 / sampleRate);
+    const presenceAlpha = 1 - Math.exp(-2 * Math.PI * 2800 / sampleRate);
     const bassState = new Float64Array(channels);
     const presenceState = new Float64Array(channels);
-
     for (let i = 0; i < length; i++) {
       for (let c = 0; c < channels; c++) {
         const x = input[c][i];
         bassState[c] += bassAlpha * (x - bassState[c]);
         presenceState[c] += presenceAlpha * (x - presenceState[c]);
-        const low = bassState[c];
-        const high = x - presenceState[c];
-        const shaped = x + low * (bassGain - 1) + high * (presenceGain - 1);
+        const shaped = x + bassState[c] * (bassGain - 1) +
+          (x - presenceState[c]) * (presenceGain - 1);
         out[c][i] = clamp(shaped, 0.97);
       }
     }
@@ -167,63 +177,70 @@ function processAudio(source, mode) {
   }
 
   if (mode === 'night') {
-    // Linked-channel peak envelope compressor: stronger reduction above
-    // threshold, with smooth attack/release and restrained makeup gain.
-    const threshold = Math.pow(10, -18 / 20);
-    const ratio = 3.2;
-    const attack = 1 - Math.exp(-1 / (0.012 * sampleRate));
-    const release = 1 - Math.exp(-1 / (0.28 * sampleRate));
+    // Compress only peaks meaningfully above the file's own average level.
+    // Then compensate integrated RMS so the regulated file is not simply quieter.
+    const threshold = Math.max(dbToGain(-36), sourceRms * 1.65);
+    const ratio = 4;
+    const attack = 1 - Math.exp(-1 / (0.008 * sampleRate));
+    const release = 1 - Math.exp(-1 / (0.22 * sampleRate));
     let envelope = 0;
-    const makeup = Math.pow(10, 1.2 / 20);
-
+    const raw = Array.from({ length: channels }, () => new Float32Array(length));
+    let processedSquares = 0;
+    let processedCount = 0;
     for (let i = 0; i < length; i++) {
       let linkedPeak = 0;
       for (let c = 0; c < channels; c++) linkedPeak = Math.max(linkedPeak, Math.abs(input[c][i]));
-      const coefficient = linkedPeak > envelope ? attack : release;
-      envelope += coefficient * (linkedPeak - envelope);
-
+      envelope += (linkedPeak > envelope ? attack : release) * (linkedPeak - envelope);
       let gain = 1;
       if (envelope > threshold) {
-        const compressedLevel = threshold * Math.pow(envelope / threshold, 1 / ratio);
-        gain = compressedLevel / Math.max(envelope, 1e-8);
+        const compressed = threshold * Math.pow(envelope / threshold, 1 / ratio);
+        gain = compressed / Math.max(envelope, 1e-9);
       }
-      gain *= makeup;
-
-      for (let c = 0; c < channels; c++) out[c][i] = clamp(input[c][i] * gain, 0.82);
+      for (let c = 0; c < channels; c++) {
+        const y = input[c][i] * gain;
+        raw[c][i] = y;
+        processedSquares += y * y;
+        processedCount++;
+      }
+    }
+    const compressedRms = Math.sqrt(processedSquares / Math.max(1, processedCount));
+    const makeup = compressedRms > 1e-8 ? Math.min(2.0, sourceRms / compressedRms) : 1;
+    for (let c = 0; c < channels; c++) {
+      for (let i = 0; i < length; i++) out[c][i] = clamp(raw[c][i] * makeup, 0.94);
     }
     return output;
   }
 
-  // Balanced: 50 ms RMS-based levelling with restrained gain range.
-  const windowSize = Math.max(1, Math.floor(sampleRate * 0.05));
-  const targetRms = Math.pow(10, -23 / 20);
-  const maxBoost = Math.pow(10, 5 / 20);
-  const maxCut = Math.pow(10, -7 / 20);
-  const attack = 1 - Math.exp(-1 / (0.08 * sampleRate));
-  const release = 1 - Math.exp(-1 / (0.5 * sampleRate));
+  // Balanced: level short passages relative to this recording's own average,
+  // not a fixed -23 dBFS target. Steady recordings remain close to unchanged.
+  const windowSize = Math.max(1, Math.floor(sampleRate * 0.08));
+  const maxBoost = dbToGain(6);
+  const maxCut = dbToGain(-4);
+  const attack = 1 - Math.exp(-1 / (0.045 * sampleRate));
+  const release = 1 - Math.exp(-1 / (0.30 * sampleRate));
   let currentGain = 1;
-
+  const targetRms = Math.max(sourceRms, 1e-5);
   for (let start = 0; start < length; start += windowSize) {
     const end = Math.min(length, start + windowSize);
     let sum = 0;
-    let count = 0;
+    let samples = 0;
     for (let c = 0; c < channels; c++) {
       for (let i = start; i < end; i++) {
-        const sample = input[c][i];
-        sum += sample * sample;
-        count++;
+        const x = input[c][i];
+        sum += x * x;
+        samples++;
       }
     }
-    const rms = Math.sqrt(sum / Math.max(1, count));
-    const desired = rms < 0.00003 ? 1 : Math.max(maxCut, Math.min(maxBoost, targetRms / Math.max(rms, 1e-7)));
+    const localRms = Math.sqrt(sum / Math.max(1, samples));
+    const desired = localRms < 0.00003 ? 1 :
+      Math.max(maxCut, Math.min(maxBoost, targetRms / Math.max(localRms, 1e-7)));
     for (let i = start; i < end; i++) {
       currentGain += (desired - currentGain) * (desired < currentGain ? attack : release);
-      for (let c = 0; c < channels; c++) out[c][i] = clamp(input[c][i] * currentGain, 0.90);
+      for (let c = 0; c < channels; c++) out[c][i] = clamp(input[c][i] * currentGain, 0.94);
     }
   }
   return output;
 }
-
 function stopPlayback() {
   if (activeSource) {
     try { activeSource.stop(); } catch (_) {}
