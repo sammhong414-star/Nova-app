@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10131d">
+  <title>SmartVolume — Adaptive Audio Demo</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div class="brand-mark">SV</div>
+      <div><p class="eyebrow">AUDIO EXPERIENCE LAB</p><h1>SmartVolume</h1></div>
+      <span class="version">V1 DEMO</span>
+    </header>
+
+    <section class="hero">
+      <p class="eyebrow">SOUND THAT STAYS COMFORTABLE</p>
+      <h2>Hear every scene.<br><span>Skip the volume surprises.</span></h2>
+      <p class="intro">Test adaptive volume regulation on an audio file. SmartVolume analyses short sections and adjusts their level to make quiet passages easier to hear and sudden peaks less startling.</p>
+    </section>
+
+    <section class="panel upload-panel">
+      <label class="upload-zone" for="audioFile">
+        <span class="upload-icon">＋</span>
+        <strong>Choose an audio file</strong>
+        <span>MP3, WAV, M4A, OGG or another browser-supported format</span>
+        <span class="file-name" id="fileName">No file selected</span>
+      </label>
+      <input id="audioFile" type="file" accept="audio/*">
+      <p class="small-note">Your audio is processed locally in this browser. It is not uploaded to a server.</p>
+    </section>
+
+    <section class="panel controls-panel">
+      <div class="section-heading"><div><p class="eyebrow">01 / LISTENING PROFILE</p><h3>Choose your mode</h3></div></div>
+      <div class="mode-grid" role="group" aria-label="Listening mode">
+        <button class="mode active" data-mode="balanced"><strong>Balanced</strong><span>Everyday viewing</span></button>
+        <button class="mode" data-mode="cinema"><strong>Cinema</strong><span>Keep more dynamics</span></button>
+        <button class="mode" data-mode="night"><strong>Night</strong><span>Gentler loud peaks</span></button>
+      </div>
+      <button class="primary-button" id="processButton" disabled>Analyse &amp; regulate audio</button>
+      <p class="status" id="status" role="status">Choose an audio file to begin.</p>
+    </section>
+
+    <section class="panel results-panel">
+      <p class="eyebrow">02 / A-B COMPARISON</p>
+      <h3>Compare the sound</h3>
+      <div class="audio-row">
+        <div><strong>Original audio</strong><span>Unchanged source</span></div>
+        <button class="secondary-button" id="playOriginal" disabled>▶ Play original</button>
+      </div>
+      <div class="audio-row">
+        <div><strong>SmartVolume audio</strong><span id="processedLabel">Regulated version</span></div>
+        <button class="secondary-button" id="playProcessed" disabled>▶ Play regulated</button>
+      </div>
+      <div class="meter-wrap"><div class="meter-label"><span>Processing status</span><span id="meterText">Waiting for audio</span></div><div class="meter"><div id="meterFill"></div></div></div>
+      <button class="download-button" id="downloadButton" disabled>↓ Download regulated WAV</button>
+    </section>
+
+    <footer>
+      <p>SmartVolume is an early technical demonstration. Results depend on the source audio and have not yet been independently benchmarked.</p>
+    </footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
