@@ -73,6 +73,7 @@ processButton.addEventListener('click', async () => {
   await new Promise(resolve => setTimeout(resolve, 30));
   try {
     processedBuffer = processAudio(originalBuffer, selectedMode);
+    renderAudioReport(originalBuffer, processedBuffer, selectedMode);
     setProgress(100, 'Processing complete');
     processedLabel.textContent = selectedMode[0].toUpperCase() + selectedMode.slice(1) + ' mode';
     const descriptions = {
@@ -91,6 +92,45 @@ processButton.addEventListener('click', async () => {
     processButton.disabled = false;
   }
 });
+
+
+function measureAudio(buffer) {
+  let sumSquares = 0;
+  let sampleCount = 0;
+  let peak = 0;
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < data.length; i++) {
+      const value = data[i];
+      sumSquares += value * value;
+      peak = Math.max(peak, Math.abs(value));
+      sampleCount++;
+    }
+  }
+  const rms = Math.sqrt(sumSquares / Math.max(1, sampleCount));
+  const toDb = value => value > 0 ? 20 * Math.log10(value) : -100;
+  return { rmsDb: toDb(rms), peakDb: toDb(peak) };
+}
+
+function renderAudioReport(original, processed, mode) {
+  const before = measureAudio(original);
+  const after = measureAudio(processed);
+  const rmsChange = after.rmsDb - before.rmsDb;
+  const peakChange = after.peakDb - before.peakDb;
+  const signed = value => (value > 0 ? '+' : '') + value.toFixed(1) + ' dB';
+  const report = document.getElementById('audioReport');
+  if (!report) return;
+  report.innerHTML =
+    '<div class="report-heading">MEASURED AUDIO CHANGE <span>' + mode.toUpperCase() + '</span></div>' +
+    '<div class="report-grid">' +
+      '<div><span>Average level · original</span><strong>' + before.rmsDb.toFixed(1) + ' dBFS</strong></div>' +
+      '<div><span>Average level · regulated</span><strong>' + after.rmsDb.toFixed(1) + ' dBFS</strong></div>' +
+      '<div><span>Average-level change</span><strong>' + signed(rmsChange) + '</strong></div>' +
+      '<div><span>Peak-level change</span><strong>' + signed(peakChange) + '</strong></div>' +
+    '</div>' +
+    '<p>These are signal measurements, not a loudness certification. A phone speaker may hide bass changes; use headphones for a fair Cinema-mode comparison.</p>';
+  report.hidden = false;
+}
 
 function processAudio(source, mode) {
   const sampleRate = source.sampleRate;
