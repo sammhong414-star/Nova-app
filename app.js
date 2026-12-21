@@ -17,9 +17,9 @@ let activeSource = null;
 let outputUrl = null;
 
 const profiles = {
-  balanced: { targetDb: -21, maxBoostDb: 9, maxCutDb: 10, attack: 0.55, release: 0.18, peak: 0.88 },
-  cinema:   { targetDb: -23, maxBoostDb: 5, maxCutDb: 7, attack: 0.42, release: 0.12, peak: 0.95 },
-  night:    { targetDb: -24, maxBoostDb: 12, maxCutDb: 14, attack: 0.78, release: 0.10, peak: 0.72 }
+  balanced: { targetDb: -21, maxBoostDb: 9, maxCutDb: 10, attackSeconds: 0.06, releaseSeconds: 0.45, peak: 0.88 },
+  cinema:   { targetDb: -23, maxBoostDb: 5, maxCutDb: 7, attackSeconds: 0.10, releaseSeconds: 0.65, peak: 0.95 },
+  night:    { targetDb: -24, maxBoostDb: 12, maxCutDb: 14, attackSeconds: 0.035, releaseSeconds: 0.75, peak: 0.72 }
 };
 
 function setStatus(message) { statusEl.textContent = message; }
@@ -99,42 +99,64 @@ function processAudio(source, profile) {
   const channels = source.numberOfChannels;
   const length = source.length;
   const output = getContext().createBuffer(channels, length, sampleRate);
-  const windowSize = Math.max(1, Math.floor(sampleRate * 0.05)); // 50 ms analysis windows
+  const windowSize = Math.max(1, Math.floor(sampleRate * 0.05)); // 50 ms RMS analysis
   const channelData = Array.from({ length: channels }, (_, c) => source.getChannelData(c));
   const outData = Array.from({ length: channels }, (_, c) => output.getChannelData(c));
+
   let currentGain = 1;
   const target = Math.pow(10, profile.targetDb / 20);
   const maxBoost = Math.pow(10, profile.maxBoostDb / 20);
   const minGain = Math.pow(10, -profile.maxCutDb / 20);
+  const silenceFloor = Math.pow(10, -90 / 20);
   const peakLimit = profile.peak;
+
+  // Convert attack/release times into per-sample smoothing coefficients.
+  // This avoids the old behaviour, where a fixed coefficient was applied
+  // on every sample and gain could jump almost immediately.
+  const attackAlpha = 1 - Math.exp(-1 / (profile.attackSeconds * sampleRate));
+  const releaseAlpha = 1 - Math.exp(-1 / (profile.releaseSeconds * sampleRate));
 
   for (let start = 0; start < length; start += windowSize) {
     const end = Math.min(length, start + windowSize);
     let sum = 0;
     let count = 0;
+
+    // One linked RMS detector for all channels keeps stereo gain balanced.
     for (let c = 0; c < channels; c++) {
       const data = channelData[c];
-      for (let i = start; i < end; i++) { sum += data[i] * data[i]; count++; }
+      for (let i = start; i < end; i++) {
+        const sample = data[i];
+        sum += sample * sample;
+        count++;
+      }
     }
+
     const rms = Math.sqrt(sum / Math.max(1, count));
-    const desiredGain = rms < 0.00001 ? 1 : Math.max(minGain, Math.min(maxBoost, target / rms));
-    const smoothing = desiredGain < currentGain ? profile.attack : profile.release;
+    // Do not lift digital silence or extremely quiet background noise.
+    const desiredGain = rms < silenceFloor
+      ? 1
+      : Math.max(minGain, Math.min(maxBoost, target / Math.max(rms, 0.000001)));
+
     const frameCount = end - start;
     for (let i = 0; i < frameCount; i++) {
-      currentGain += (desiredGain - currentGain) * smoothing;
+      const alpha = desiredGain < currentGain ? attackAlpha : releaseAlpha;
+      currentGain += (desiredGain - currentGain) * alpha;
       const index = start + i;
+
       for (let c = 0; c < channels; c++) {
         let sample = channelData[c][index] * currentGain;
-        // Smooth soft-knee peak control to reduce clipping risk.
         const magnitude = Math.abs(sample);
+
+        // Gentle soft-knee peak control, followed by a strict safety ceiling.
         if (magnitude > peakLimit) {
           const excess = magnitude - peakLimit;
-          sample = Math.sign(sample) * (peakLimit + (excess / (1 + excess * 8)));
+          sample = Math.sign(sample) * (peakLimit + excess / (1 + excess * 8));
         }
         outData[c][index] = Math.max(-0.999, Math.min(0.999, sample));
       }
     }
   }
+
   return output;
 }
 
