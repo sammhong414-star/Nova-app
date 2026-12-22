@@ -64,3 +64,23 @@ These measurements are descriptive signal statistics. They are not LUFS, LRA, tr
 No independently executed synthetic benchmark or controlled human listening study is currently claimed. The initial ten-person feedback survey is exploratory only. The next validation work should use a documented set of lawful or consented speech, music, and entertainment-style test clips; level-matched A/B playback; blind/randomized ordering where practical; and recorded ratings for dialogue clarity, loudness comfort, naturalness, music impact, and preference. Report sample sizes and results transparently.
 
 Before using this project to support commercial performance claims, add standards-compliant loudness and true-peak measurement and have the processing evaluated by experienced audio engineers.
+
+
+## Evidence export and fair playback comparison
+
+The demo includes an optional RMS-based playback matching control. When enabled and both versions are available, playback is attenuated to the quieter version's full-file RMS reference; it does not boost either version. This is a practical control against simple loudness bias, not a substitute for calibrated loudness matching or a blind listening protocol. The downloaded WAV is unchanged by this playback-only control.
+
+The analysis report can be exported as JSON. It includes the selected profile, source metadata, original and processed signal measurements, deltas, definitions, timestamp, and explicit limitations. Keep the exported reports with the exact source clips and test notes so results can be reproduced.
+
+## Acquisition-readiness workstream
+
+SmartVolume is being developed as a potential licensable or acquirable audio-technology asset, not merely a consumer app. The key proof points are:
+
+1. Reproducible performance on representative, rights-cleared audio.
+2. Independent listening evidence with level-matched comparisons.
+3. A defensible technical advantage over basic dynamic-range compression and existing device features.
+4. A documented integration architecture and a working playback-pipeline proof of concept.
+5. Clear ownership records for code, datasets, designs, and any third-party dependencies.
+6. Evidence of customer or industry demand, ideally through a technical evaluation or pilot.
+
+No acquisition-readiness percentage or commercial performance claim should be presented as verified until those proof points are independently supported.
