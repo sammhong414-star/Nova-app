@@ -48,26 +48,19 @@ Reference standards and research:
 - EBU Tech 3343 guidance: https://tech.ebu.ch/files/live/sites/tech/files/shared/tech/tech3343v4_0.pdf
 - Aalto University overview of objective audio-quality evaluation, including PEAQ and STOI: https://speechprocessingbook.aalto.fi/evaluation/objective-quality-evaluation/
 
-### Controlled synthetic benchmark
+### Current measurement report
 
-A reproducible first-pass benchmark was run against a faithful port of the current `app.js` processing logic:
+The browser report currently calculates:
+- Full-file RMS average level in dBFS.
+- Sample peak in dBFS (not true peak).
+- Peak-to-average ratio (sample peak minus RMS average).
+- The 90th-to-10th percentile spread of 250 ms RMS windows.
+- A graph comparing original and processed 250 ms RMS levels.
 
-- 1,200 synthetic 3-second stereo scene variations, across 12 broad entertainment archetypes (dialogue, action, horror, comedy, anime-style scenes, sports, reality, documentary, music, trailers, thrillers and children's animation).
-- 3,600 processing runs: every source variation through Balanced, Cinema and Night.
-- Sample rate: 8 kHz for fast controlled testing. These are synthetic signals, not real dialogue recordings, film mixes or copyrighted soundtracks.
-- Metrics inspected: short-window RMS spread, sample-peak change, full-file RMS change, spectral-centroid movement, broad-band energy redistribution, output ceiling-hit rate and normalized difference from the source.
+These measurements are descriptive signal statistics. They are not LUFS, LRA, true peak, dialogue intelligibility, or a certification of perceived quality.
 
-Median results across all synthetic variations:
+### Validation status and next tests
 
-| Mode | Short-window level-spread reduction | Peak change | Full-file RMS change |
-| --- | ---: | ---: | ---: |
-| Balanced | 3.39 dB | -1.20 dB | -0.77 dB |
-| Cinema | -0.16 dB | +0.72 dB | +0.89 dB |
-| Night | 1.94 dB | -1.09 dB | approximately 0.00 dB |
+No independently executed synthetic benchmark or controlled human listening study is currently claimed. The initial ten-person feedback survey is exploratory only. The next validation work should use a documented set of lawful or consented speech, music, and entertainment-style test clips; level-matched A/B playback; blind/randomized ordering where practical; and recorded ratings for dialogue clarity, loudness comfort, naturalness, music impact, and preference. Report sample sizes and results transparently.
 
-Interpretation:
-- Balanced smooths level changes, but still needs stronger peak safety and should avoid making quiet details unnaturally prominent.
-- Cinema mostly preserves dynamics, but its current tonal-shaping stage raises average and peak levels. It has not yet demonstrated a reliably better cinematic impression.
-- Night reduces level variation while preserving average RMS in these tests. This alone does not prove that dialogue is clearer or loud events feel comfortable.
-
-**Limitations:** this benchmark is not a million-scenario test, not a standards-compliant LUFS/true-peak analysis, and not a human listening study. The synthetic signals cannot establish dialogue intelligibility, emotional impact, fatigue, or perceived quality. The next gate is proper loudness/true-peak metering, a more realistic test corpus, level-matched A/B listening, and a documented pass/fail rubric before changing the processing algorithm.
+Before using this project to support commercial performance claims, add standards-compliant loudness and true-peak measurement and have the processing evaluated by experienced audio engineers.
