@@ -84,3 +84,10 @@ SmartVolume is being developed as a potential licensable or acquirable audio-tec
 6. Evidence of customer or industry demand, ideally through a technical evaluation or pilot.
 
 No acquisition-readiness percentage or commercial performance claim should be presented as verified until those proof points are independently supported.
+
+
+## Project strategy documents
+
+- [Technical architecture and integration model](docs/TECHNICAL_ARCHITECTURE.md)
+- [Validation protocol](docs/VALIDATION_PROTOCOL.md)
+- [Strategic buyer and acquisition thesis](docs/BUYER_AND_ACQUISITION_STRATEGY.md)
