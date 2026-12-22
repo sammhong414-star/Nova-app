@@ -54,3 +54,11 @@ footer{padding:16px 4px;color:#758198;font-size:11px;line-height:1.6}
 .legend-dot.processed{background:var(--accent)}
 .report-caveat{font-size:10px;line-height:1.55;color:var(--muted);margin:14px 0 0}
 @media(max-width:520px){.report-meta{grid-template-columns:1fr 1fr}.metric-grid{grid-template-columns:1fr 1fr}.metric-card strong{font-size:16px}.level-chart{height:165px}}
+
+
+/* Fair comparison and evidence export controls */
+.comparison-tools{padding:12px 13px;margin:4px 0 8px;border:1px solid #2b374c;border-radius:10px;background:#111a29}
+.match-toggle{display:flex;align-items:flex-start;gap:9px;color:var(--text);font-size:12px;line-height:1.5;cursor:pointer}
+.match-toggle input{accent-color:var(--accent);margin:2px 0 0}
+.comparison-tools p{font-size:10px;color:var(--muted);line-height:1.5;margin:7px 0 0 23px}
+.export-report-button{width:100%;margin-top:9px}
