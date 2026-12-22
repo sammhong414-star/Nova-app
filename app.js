@@ -94,42 +94,148 @@ processButton.addEventListener('click', async () => {
 });
 
 
+function percentile(values, fraction) {
+  if (!values.length) return 0;
+  const sorted = values.slice().sort((a, b) => a - b);
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(fraction * sorted.length) - 1));
+  return sorted[index];
+}
+
 function measureAudio(buffer) {
   let sumSquares = 0;
   let sampleCount = 0;
   let peak = 0;
+  let nearFullScaleSamples = 0;
+  const channelData = [];
   for (let c = 0; c < buffer.numberOfChannels; c++) {
     const data = buffer.getChannelData(c);
+    channelData.push(data);
     for (let i = 0; i < data.length; i++) {
       const value = data[i];
+      const magnitude = Math.abs(value);
       sumSquares += value * value;
-      peak = Math.max(peak, Math.abs(value));
+      peak = Math.max(peak, magnitude);
+      if (magnitude >= 0.9999) nearFullScaleSamples++;
       sampleCount++;
     }
   }
   const rms = Math.sqrt(sumSquares / Math.max(1, sampleCount));
   const toDb = value => value > 0 ? 20 * Math.log10(value) : -100;
-  return { rmsDb: toDb(rms), peakDb: toDb(peak) };
+  const windowSize = Math.max(1, Math.floor(buffer.sampleRate * 0.25));
+  const windowLevels = [];
+  for (let start = 0; start < buffer.length; start += windowSize) {
+    const stop = Math.min(buffer.length, start + windowSize);
+    let windowSquares = 0;
+    let windowSamples = 0;
+    for (const data of channelData) {
+      for (let i = start; i < stop; i++) {
+        windowSquares += data[i] * data[i];
+        windowSamples++;
+      }
+    }
+    const windowRms = Math.sqrt(windowSquares / Math.max(1, windowSamples));
+    windowLevels.push(toDb(windowRms));
+  }
+  const p10 = percentile(windowLevels, 0.10);
+  const p90 = percentile(windowLevels, 0.90);
+  const rmsDb = toDb(rms);
+  const peakDb = toDb(peak);
+  return {
+    rmsDb,
+    peakDb,
+    crestDb: peakDb - rmsDb,
+    shortTermSpreadDb: p90 - p10,
+    windowLevels,
+    nearFullScaleSamples,
+    sampleCount,
+    duration: buffer.duration,
+    sampleRate: buffer.sampleRate,
+    channels: buffer.numberOfChannels
+  };
+}
+
+function drawLevelChart(canvas, before, after) {
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  const width = Math.max(320, Math.floor(rect.width * (window.devicePixelRatio || 1)));
+  const height = Math.max(150, Math.floor(rect.height * (window.devicePixelRatio || 1)));
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  const pad = { left: 38, right: 12, top: 12, bottom: 24 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+  const all = before.windowLevels.concat(after.windowLevels).filter(Number.isFinite);
+  let min = Math.max(-100, Math.floor((Math.min(...all, -60)) / 10) * 10);
+  let max = Math.min(0, Math.ceil((Math.max(...all, -10)) / 10) * 10);
+  if (max - min < 20) { min = Math.max(-100, max - 20); }
+  const y = value => pad.top + (max - value) / (max - min) * plotH;
+  ctx.clearRect(0, 0, width, height);
+  ctx.font = `${Math.max(9, Math.round(width / 85))}px sans-serif`;
+  ctx.strokeStyle = '#2b374c';
+  ctx.fillStyle = '#9aa5ba';
+  ctx.lineWidth = 1;
+  for (let tick = Math.ceil(min / 10) * 10; tick <= max; tick += 10) {
+    const yy = y(tick);
+    ctx.beginPath(); ctx.moveTo(pad.left, yy); ctx.lineTo(width - pad.right, yy); ctx.stroke();
+    ctx.fillText(tick + ' dBFS', 2, yy + 3);
+  }
+  const drawSeries = (values, color) => {
+    if (!values.length) return;
+    ctx.beginPath();
+    values.forEach((value, index) => {
+      const xx = pad.left + (values.length === 1 ? 0 : index / (values.length - 1) * plotW);
+      const yy = y(Math.max(min, Math.min(max, value)));
+      if (index === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+    });
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1.5, width / 500);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  };
+  drawSeries(before.windowLevels, '#9aa5ba');
+  drawSeries(after.windowLevels, '#a6f06b');
+  ctx.fillStyle = '#9aa5ba';
+  ctx.fillText('Start', pad.left, height - 5);
+  ctx.fillText('Time →', width - pad.right - 42, height - 5);
 }
 
 function renderAudioReport(original, processed, mode) {
   const before = measureAudio(original);
   const after = measureAudio(processed);
-  const rmsChange = after.rmsDb - before.rmsDb;
-  const peakChange = after.peakDb - before.peakDb;
+  const delta = (next, prior) => next - prior;
   const signed = value => (value > 0 ? '+' : '') + value.toFixed(1) + ' dB';
+  const format = value => value.toFixed(1) + ' dBFS';
   const report = document.getElementById('audioReport');
   if (!report) return;
+  const duration = Math.floor(before.duration);
+  const minutes = Math.floor(duration / 60);
+  const seconds = String(duration % 60).padStart(2, '0');
+  const meta = `${minutes}:${seconds} · ${(before.sampleRate / 1000).toFixed(1)} kHz · ${before.channels} channel${before.channels === 1 ? '' : 's'}`;
   report.innerHTML =
-    '<div class="report-heading">MEASURED AUDIO CHANGE <span>' + mode.toUpperCase() + '</span></div>' +
-    '<div class="report-grid">' +
-      '<div><span>Average level · original</span><strong>' + before.rmsDb.toFixed(1) + ' dBFS</strong></div>' +
-      '<div><span>Average level · regulated</span><strong>' + after.rmsDb.toFixed(1) + ' dBFS</strong></div>' +
-      '<div><span>Average-level change</span><strong>' + signed(rmsChange) + '</strong></div>' +
-      '<div><span>Peak-level change</span><strong>' + signed(peakChange) + '</strong></div>' +
+    '<div class="report-heading">SMARTVOLUME / ENGINEERING REPORT <span>' + mode.toUpperCase() + ' PROFILE</span></div>' +
+    '<p class="report-subtitle">Signal analysis of the selected file · 250 ms analysis windows</p>' +
+    '<div class="report-meta"><div><span>Source format</span><strong>Decoded audio</strong></div><div><span>Duration</span><strong>' + meta.split(' · ')[0] + '</strong></div><div><span>Sample rate / channels</span><strong>' + (before.sampleRate / 1000).toFixed(1) + ' kHz / ' + before.channels + '</strong></div></div>' +
+    '<div class="report-section-title">01 / CORE SIGNAL METRICS</div>' +
+    '<div class="metric-grid">' +
+      '<div class="metric-card"><span>Original RMS average</span><strong>' + format(before.rmsDb) + '</strong><em>Processed: ' + format(after.rmsDb) + '</em></div>' +
+      '<div class="metric-card"><span>Original sample peak</span><strong>' + format(before.peakDb) + '</strong><em>Processed: ' + format(after.peakDb) + '</em></div>' +
+      '<div class="metric-card"><span>Peak-to-average ratio · original</span><strong>' + before.crestDb.toFixed(1) + ' dB</strong><em>Processed: ' + after.crestDb.toFixed(1) + ' dB</em></div>' +
+      '<div class="metric-card"><span>Short-term level spread · original</span><strong>' + before.shortTermSpreadDb.toFixed(1) + ' dB</strong><em>Processed: ' + after.shortTermSpreadDb.toFixed(1) + ' dB</em></div>' +
     '</div>' +
-    '<p>These are signal measurements, not a loudness certification. A phone speaker may hide bass changes; use headphones for a fair Cinema-mode comparison.</p>';
+    '<div class="report-section-title">02 / BEFORE-AND-AFTER DELTAS</div>' +
+    '<div class="report-table-wrap"><table class="report-table"><thead><tr><th>Measurement</th><th>Original</th><th>Processed</th><th>Change</th></tr></thead><tbody>' +
+      '<tr><td>RMS average</td><td>' + format(before.rmsDb) + '</td><td>' + format(after.rmsDb) + '</td><td>' + signed(delta(after.rmsDb, before.rmsDb)) + '</td></tr>' +
+      '<tr><td>Sample peak</td><td>' + format(before.peakDb) + '</td><td>' + format(after.peakDb) + '</td><td>' + signed(delta(after.peakDb, before.peakDb)) + '</td></tr>' +
+      '<tr><td>Peak-to-average ratio</td><td>' + before.crestDb.toFixed(1) + ' dB</td><td>' + after.crestDb.toFixed(1) + ' dB</td><td>' + signed(delta(after.crestDb, before.crestDb)) + '</td></tr>' +
+      '<tr><td>250 ms level spread</td><td>' + before.shortTermSpreadDb.toFixed(1) + ' dB</td><td>' + after.shortTermSpreadDb.toFixed(1) + ' dB</td><td>' + signed(delta(after.shortTermSpreadDb, before.shortTermSpreadDb)) + '</td></tr>' +
+    '</tbody></table></div>' +
+    '<div class="report-section-title">03 / LEVEL OVER TIME</div>' +
+    '<div class="chart-wrap"><canvas class="level-chart" id="levelChart" role="img" aria-label="Graph comparing original and processed 250 millisecond RMS levels over time"></canvas><div class="chart-legend"><span><i class="legend-dot"></i>Original</span><span><i class="legend-dot processed"></i>Processed</span></div></div>' +
+    '<p class="report-caveat">Measurement note: RMS and sample peak are basic digital signal measurements in dBFS. The short-term spread is the 90th-to-10th percentile range of 250 ms RMS windows. These are not LUFS, loudness range (LRA), or true-peak (dBTP) measurements. A lower spread does not automatically mean better dialogue clarity or sound quality. Listen to both versions at matched playback loudness.</p>';
   report.hidden = false;
+  drawLevelChart(document.getElementById('levelChart'), before, after);
 }
 
 function processAudio(source, mode) {
