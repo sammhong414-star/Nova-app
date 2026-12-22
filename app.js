@@ -8,6 +8,9 @@ const downloadButton = document.getElementById('downloadButton');
 const meterFill = document.getElementById('meterFill');
 const meterText = document.getElementById('meterText');
 const processedLabel = document.getElementById('processedLabel');
+const levelMatchInput = document.getElementById('levelMatch');
+const exportReportButton = document.getElementById('exportReportButton');
+let latestReport = null;
 
 let audioContext;
 let originalBuffer = null;
@@ -35,6 +38,10 @@ fileInput.addEventListener('change', async () => {
   playProcessedButton.disabled = true;
   downloadButton.disabled = true;
   processedBuffer = null;
+  latestReport = null;
+  exportReportButton.disabled = true;
+  const reportPanel = document.getElementById('audioReport');
+  if (reportPanel) { reportPanel.hidden = true; reportPanel.innerHTML = ''; }
   if (outputUrl) URL.revokeObjectURL(outputUrl);
   outputUrl = null;
   fileName.textContent = file.name;
@@ -74,6 +81,7 @@ processButton.addEventListener('click', async () => {
   try {
     processedBuffer = processAudio(originalBuffer, selectedMode);
     renderAudioReport(originalBuffer, processedBuffer, selectedMode);
+    exportReportButton.disabled = !latestReport;
     setProgress(100, 'Processing complete');
     processedLabel.textContent = selectedMode[0].toUpperCase() + selectedMode.slice(1) + ' mode';
     const descriptions = {
@@ -204,6 +212,25 @@ function drawLevelChart(canvas, before, after) {
 function renderAudioReport(original, processed, mode) {
   const before = measureAudio(original);
   const after = measureAudio(processed);
+  latestReport = {
+    product: 'SmartVolume',
+    reportVersion: 1,
+    generatedAt: new Date().toISOString(),
+    sourceFileName: (fileInput.files && fileInput.files[0] && fileInput.files[0].name) || 'unknown',
+    selectedProfile: mode,
+    playbackLevelMatching: Boolean(levelMatchInput && levelMatchInput.checked),
+    measurementDefinitions: {
+      rmsAverage: 'Full-file unweighted RMS level in dBFS',
+      samplePeak: 'Maximum absolute decoded sample value in dBFS; not true peak',
+      crestFactor: 'Sample peak dBFS minus full-file RMS dBFS',
+      shortTermSpread: '90th-to-10th percentile spread of 250 ms unweighted RMS windows in dB'
+    },
+    original: { rmsDb: before.rmsDb, samplePeakDb: before.peakDb, crestDb: before.crestDb, shortTermSpreadDb: before.shortTermSpreadDb, nearFullScaleSamples: before.nearFullScaleSamples },
+    processed: { rmsDb: after.rmsDb, samplePeakDb: after.peakDb, crestDb: after.crestDb, shortTermSpreadDb: after.shortTermSpreadDb, nearFullScaleSamples: after.nearFullScaleSamples },
+    deltas: { rmsDb: after.rmsDb-before.rmsDb, samplePeakDb: after.peakDb-before.peakDb, crestDb: after.crestDb-before.crestDb, shortTermSpreadDb: after.shortTermSpreadDb-before.shortTermSpreadDb },
+    audio: { durationSeconds: before.duration, sampleRateHz: before.sampleRate, channels: before.channels, sampleCountAcrossChannels: before.sampleCount },
+    caveat: 'These descriptive signal statistics are not LUFS, LRA, true-peak measurements, dialogue-intelligibility scores, or proof of perceived quality.'
+  };
   const delta = (next, prior) => next - prior;
   const signed = value => (value > 0 ? '+' : '') + value.toFixed(1) + ' dB';
   const format = value => value.toFixed(1) + ' dBFS';
@@ -354,6 +381,16 @@ function stopPlayback() {
     activeSource = null;
   }
 }
+function bufferRms(buffer) {
+  if (!buffer) return 0;
+  let sum = 0;
+  let count = 0;
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < data.length; i++) { sum += data[i] * data[i]; count++; }
+  }
+  return Math.sqrt(sum / Math.max(1, count));
+}
 function playBuffer(buffer) {
   if (!buffer) return;
   stopPlayback();
@@ -361,12 +398,34 @@ function playBuffer(buffer) {
   if (context.state === 'suspended') context.resume();
   activeSource = context.createBufferSource();
   activeSource.buffer = buffer;
-  activeSource.connect(context.destination);
+  if (levelMatchInput && levelMatchInput.checked && originalBuffer && processedBuffer) {
+    const originalRms = bufferRms(originalBuffer);
+    const processedRms = bufferRms(processedBuffer);
+    const targetRms = Math.min(originalRms, processedRms);
+    const currentRms = bufferRms(buffer);
+    const gain = context.createGain();
+    gain.gain.value = currentRms > 1e-9 ? Math.min(1, targetRms / currentRms) : 1;
+    activeSource.connect(gain);
+    gain.connect(context.destination);
+  } else {
+    activeSource.connect(context.destination);
+  }
   activeSource.onended = () => { activeSource = null; };
   activeSource.start();
 }
 playOriginalButton.addEventListener('click', () => playBuffer(originalBuffer));
 playProcessedButton.addEventListener('click', () => playBuffer(processedBuffer));
+
+exportReportButton.addEventListener('click', () => {
+  if (!latestReport) return;
+  const blob = new Blob([JSON.stringify(latestReport, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'smartvolume-analysis-' + selectedMode + '.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 
 downloadButton.addEventListener('click', () => {
   if (!processedBuffer) return;
