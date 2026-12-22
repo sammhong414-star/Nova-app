@@ -91,3 +91,15 @@ No acquisition-readiness percentage or commercial performance claim should be pr
 - [Technical architecture and integration model](docs/TECHNICAL_ARCHITECTURE.md)
 - [Validation protocol](docs/VALIDATION_PROTOCOL.md)
 - [Strategic buyer and acquisition thesis](docs/BUYER_AND_ACQUISITION_STRATEGY.md)
+
+
+## Streaming-player integration kit
+
+An experimental Web Audio adapter is available for evaluation in an authorised HTML5 player:
+- [Integration quickstart](docs/INTEGRATION_QUICKSTART.md)
+- [Platform adapter matrix](docs/PLATFORM_ADAPTER_MATRIX.md)
+- [Web player integration example](examples/web-player.html)
+- SDK entry point: sdk/smartvolume.js
+- AudioWorklet processor: sdk/smartvolume-processor.js
+
+The adapter is a reference implementation of basic linked-channel compression. It does not provide direct access to protected streaming playback and is not a native SDK for TV, mobile, Roku, Fire TV, or consoles. A platform owner must provide an approved insertion point in its own playback pipeline. A sub-day target applies only to a limited evaluation in a compatible, already-accessible test player; it is not a promise of production rollout or platform certification.
