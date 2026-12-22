@@ -1,0 +1,27 @@
+name: SmartVolume CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: |
+          node --check app.js
+          node --check sdk/smartvolume.js
+          node --check sdk/smartvolume-processor.js
+      - name: Verify integration package files
+        run: |
+          test -s sdk/smartvolume.js
+          test -s sdk/smartvolume-processor.js
+          test -s docs/INTEGRATION_QUICKSTART.md
+          test -s docs/PLATFORM_ADAPTER_MATRIX.md
+          test -s examples/web-player.html
