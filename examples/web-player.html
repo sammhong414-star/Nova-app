@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SmartVolume Web Player Integration Example</title>
+<style>
+body{font:16px system-ui;max-width:760px;margin:40px auto;padding:0 18px;background:#101521;color:#f4f6fb}
+section{padding:20px;border:1px solid #334057;border-radius:14px;background:#182131}
+button,select{padding:10px 14px;border-radius:8px;margin:8px 8px 8px 0}
+p{color:#b8c2d4;line-height:1.5}
+</style>
+<script src="../sdk/smartvolume.js"></script>
+</head>
+<body>
+<h1>SmartVolume · Web Player Integration</h1>
+<p>Reference adapter for an authorised HTML5 player. Select a local, rights-cleared audio file to test the integration path.</p>
+<section>
+<input id="file" type="file" accept="audio/*"><audio id="player" controls></audio>
+<p><label for="profile">Profile</label>
+<select id="profile"><option value="balanced">Balanced</option><option value="cinema">Cinema</option><option value="night">Night</option></select>
+<button id="enable" disabled>Enable SmartVolume</button><button id="bypass" disabled>Bypass</button></p>
+<p id="status">Choose a local audio file to begin.</p>
+</section>
+<p><strong>Important:</strong> This demonstrates the browser SDK only. Protected/DRM media, cross-origin restrictions, device certification and platform approval may prevent this path from working in a commercial streaming player.</p>
+<script>
+const file=document.getElementById("file"), player=document.getElementById("player");
+const profile=document.getElementById("profile"), enable=document.getElementById("enable");
+const bypass=document.getElementById("bypass"), status=document.getElementById("status");
+let session=null, objectUrl=null;
+file.addEventListener("change",()=>{
+ if(objectUrl)URL.revokeObjectURL(objectUrl);
+ const selected=file.files&&file.files[0]; if(!selected)return;
+ objectUrl=URL.createObjectURL(selected); player.src=objectUrl;
+ enable.disabled=false; status.textContent="File loaded. Press Enable SmartVolume, then play.";
+});
+enable.addEventListener("click",async()=>{
+ enable.disabled=true;
+ try{session=await SmartVolume.attach(player,{profile:profile.value});
+ status.textContent="SmartVolume connected. Start playback."; bypass.disabled=false;}
+ catch(error){status.textContent="Integration error: "+error.message;enable.disabled=false;}
+});
+profile.addEventListener("change",()=>{if(session)session.setProfile(profile.value);});
+bypass.addEventListener("click",()=>{if(session){session.setEnabled(false);status.textContent="SmartVolume bypassed."; }});
+</script>
+</body></html>
