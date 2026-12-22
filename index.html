@@ -47,6 +47,10 @@
     <section class="panel results-panel">
       <p class="eyebrow">02 / LISTENING TEST</p>
       <h3>Compare the sound</h3>
+      <div class="comparison-tools">
+        <label class="match-toggle"><input id="levelMatch" type="checkbox" checked> Match playback loudness for fair A/B comparison</label>
+        <p>Playback matching uses RMS as an approximate level reference. It does not alter the exported audio or replace a controlled listening study.</p>
+      </div>
       <div class="audio-row">
         <div><strong>Original audio</strong><span>Unchanged source</span></div>
         <button class="secondary-button" id="playOriginal" disabled>▶ Play original</button>
@@ -57,6 +61,7 @@
       </div>
       <div class="meter-wrap"><div class="meter-label"><span>Processing status</span><span id="meterText">Waiting for audio</span></div><div class="meter"><div id="meterFill"></div></div></div>
       <button class="download-button" id="downloadButton" disabled>↓ Download regulated WAV</button>
+      <button class="secondary-button export-report-button" id="exportReportButton" disabled>Export analysis report (JSON)</button>
     </section>
 
     <footer>
